@@ -71,15 +71,20 @@ Edit `.env` to set your keys and configuration.
 | TIMESTAMP_URL           | Time authority (RFC 3161) for the signature. Empty: signed without a trusted time, and faster.      | (none)           |
 | SIGN_CERTIFICATE_PATH   | Certificate chain, in PEM: the signing certificate first, the authority last.                       | `certs/sign.pem` |
 | SIGN_PRIVATE_KEY_PATH   | EC P-256 private key of the certificate, in PEM.                                                    | `certs/sign.key` |
-| MODELS_PATH             | Folder of the TrustMark models.                                                                     | `models`         |
 | WATERMARK_STRENGTH      | From 0 to 1. Lower is less visible on plain backgrounds, and less resistant.                        | `0.95`           |
 | MAX_PIXELS              | Largest image accepted, in pixels.                                                                  | `32000000`       |
+| MODELS_PATH             | Folder of the TrustMark models.                                                                     | `models`         |
+| CPUS, MEM_LIMIT         | Docker only: limits of the container.                                                               | `4`, `3g`        |
+
+With Docker, the paths are fixed: the models are in the image, and the certificate is mounted from `certs/`.
 
 ### Signing certificate
 
 The certificate created by the script is free and your own. C2PA tools read the signature but report it as untrusted. To be recognized, go through the [C2PA conformance program](https://c2pa.org/conformance/), then replace `certs/sign.pem` and `certs/sign.key`.
 
-Back up `certs/`: with another certificate, the signatures of older images are no longer recognized as yours. The watermark still is. The signing certificate lasts 825 days, and the authority 10 years; keep its key (`certs/ca.key`) away from the server.
+Back up `certs/`: with another certificate, the signatures of older images are no longer recognized as yours. The watermark still is. The signing certificate lasts 10 years, and its authority 20. To renew it, run the script again with `certs/ca.key`, `certs/ca.pem` and the same name; keep `ca.key` away from the server the rest of the time.
+
+An image signed with a trusted time stays `valid` after the certificate expires.
 
 ---
 
@@ -196,8 +201,10 @@ Same request, with `"function": "verifyImage"`:
 |--------------------|----------------------------------------------------------------|
 | `valid`            | Signed with your certificate, and unchanged since.             |
 | `modified`         | The file was changed after it was signed.                      |
-| `other`            | Signed by someone else.                                        |
+| `other`            | Unchanged, but signed by someone else, or with an expired certificate and no trusted time. |
 | `none`             | No signature, for example after a screenshot.                  |
+
+When both functions share a Worker, send `verifyImage` with a lower priority (a larger `priority` number), so that verifications never delay the marking.
 
 `marked` is `true` when the watermark is found or when the signature is `valid`. Nothing is fetched from the network to verify a file, and images are never written to disk.
 
@@ -207,6 +214,8 @@ Same request, with `"function": "verifyImage"`:
 
 - The watermark is lost on thumbnails of about 100px and on crops of a third of the image. Someone who wants to remove it can.
 - On plain backgrounds, it leaves a very light texture: a pure white differs by 5 levels out of 255 at most.
+- Images more than 4 times longer than wide are refused by `markImage`.
+- `verifyImage` proves that an image is yours only when the signature is `valid`. TrustMark is public: anyone can write your `WATERMARK_ID` into another image.
 - When the time authority does not answer within 3 seconds, the image is signed without a trusted time, and a warning is logged.
 - This Worker is a technical tool: it does not make an application compliant with the EU AI Act by itself.
 

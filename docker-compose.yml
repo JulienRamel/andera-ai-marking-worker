@@ -2,6 +2,9 @@ services:
   julienramel-andera-ai-marking-worker:
     image: julienramel/andera-ai-marking-worker
     restart: unless-stopped
+    # Marking is heavy for a moment: never at the expense of the other services
+    cpus: ${CPUS:-4}
+    mem_limit: ${MEM_LIMIT:-3g}
     build:
       context: .
       dockerfile: Dockerfile
@@ -25,6 +28,8 @@ services:
       - TIMESTAMP_URL=${TIMESTAMP_URL}
       - GENERATOR_NAME=${GENERATOR_NAME}
       - WATERMARK_ID=${WATERMARK_ID}
+      - WATERMARK_STRENGTH=${WATERMARK_STRENGTH:-0.95}
+      - MAX_PIXELS=${MAX_PIXELS:-32000000}
     volumes:
       # Only the certificate and its key, readable by the user of the container (uid 1000)
       - ./certs/sign.pem:/app/certs/sign.pem:ro

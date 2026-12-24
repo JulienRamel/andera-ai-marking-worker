@@ -1,5 +1,6 @@
 import { Trustmark } from '@contentauth/c2pa-node'
 import sharp from 'sharp'
+import { FunctionInputError } from '@andera-top/worker-core/dist/dynamic/functionRunner'
 import { config } from '../config'
 
 export const WATERMARK_ALGORITHM = 'com.adobe.trustmark.P'
@@ -7,6 +8,10 @@ export const WATERMARK_ALGORITHM = 'com.adobe.trustmark.P'
 const ID_LENGTH = 5
 // Part of the width and height kept around the center, for a screenshot with some of the page around the photo
 const CENTER_CROPS = [0.95, 0.9, 0.85, 0.8]
+// Enough to find the watermark (the model reads 224px), whatever the size of the image received
+const SEARCH_SIZE = 1024
+// The model needs gigabytes of memory for very thin images
+const MAX_ASPECT_RATIO = 4
 
 let trustmark: Trustmark | null = null
 
@@ -37,6 +42,8 @@ async function toPng(image: Buffer) {
 export async function addWatermark(image: Buffer) {
   const { data, info } = await toPng(image)
   const { width, height } = info
+  if (Math.max(width / height, height / width) > MAX_ASPECT_RATIO)
+    throw new FunctionInputError(`The image must not be more than ${MAX_ASPECT_RATIO} times longer than wide`)
   // Raw RGB pixels, without a header
   const pixels = await model().encode(data, config.marking.watermarkStrength, watermarkBits())
   if (pixels.length !== width * height * 3) throw new Error('Unexpected watermark output')
@@ -50,10 +57,11 @@ export async function addWatermark(image: Buffer) {
   return output.png({ compressionLevel: 6 }).toBuffer()
 }
 
-export async function hasWatermark(image: Buffer) {
+export async function hasWatermark(image: Buffer, signal?: AbortSignal) {
   // A damaged file has no readable watermark
   const decoded = await open(image)
     .rotate()
+    .resize({ width: SEARCH_SIZE, height: SEARCH_SIZE, fit: 'inside', withoutEnlargement: true })
     .removeAlpha()
     .png({ compressionLevel: 1 })
     .toBuffer({ resolveWithObject: true })
@@ -71,6 +79,7 @@ export async function hasWatermark(image: Buffer) {
   if (trimmed && (await decodes(trimmed))) return true
 
   for (const part of CENTER_CROPS) {
+    signal?.throwIfAborted()
     const width = Math.round(info.width * part)
     const height = Math.round(info.height * part)
     const area = { left: Math.floor((info.width - width) / 2), top: Math.floor((info.height - height) / 2), width, height }

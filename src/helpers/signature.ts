@@ -1,15 +1,18 @@
 import { Builder, CallbackSigner, Context, Reader } from '@contentauth/c2pa-node'
 import { createPrivateKey, KeyObject, sign, X509Certificate } from 'crypto'
 import { readFile } from 'fs/promises'
+import { rootCertificates } from 'tls'
 import { warn } from '@andera-top/worker-core/dist/utils/logger'
 import { config } from '../config'
 import { AI_SOURCE_TYPE } from './label'
 import { WATERMARK_ALGORITHM, watermarkBits } from './watermark'
 
 const TIMESTAMP_TIMEOUT = 3000
+const CERTIFICATE_FAILURES = ['signingCredential.untrusted', 'signingCredential.expired']
 
 let privateKey: KeyObject | null = null
 let certificates: Buffer[] = []
+let signer = { organization: '', name: '' }
 let signContext: Context
 let readContext: Context
 
@@ -30,7 +33,13 @@ export async function loadSigner() {
     builder: { thumbnail: { enabled: false } },
     verify: { ...verify, verifyAfterSign: false },
   } as any)
-  readContext = new Context({ trust: { trustAnchors }, verify: { ...verify, verifyTrust: true } } as any)
+  // The trusted time proves that a signature was made before its certificate expired
+  readContext = new Context({
+    trust: { trustAnchors },
+    tsaTrust: { trustAnchors: rootCertificates.join('\n') },
+    verify: { ...verify, verifyTrust: true, verifyTimestampTrust: true },
+  } as any)
+  signer = subjectOf(new X509Certificate(certificate))
   certificates = chain.map(item => Buffer.from(item))
   privateKey = key
 }
@@ -80,17 +89,18 @@ async function signWith(png: Buffer, timestampUrl?: string) {
     } as any,
     signContext
   )
-  const signer = CallbackSigner.newSigner(
+  const callbackSigner = CallbackSigner.newSigner(
     { alg: 'es256', certs: certificates, reserveSize: 20000, tsaUrl: timestampUrl, directCoseHandling: false },
     async data => sign('sha256', data, { key, dsaEncoding: 'ieee-p1363' })
   )
   const output: { buffer: Buffer | null } = { buffer: null }
-  await builder.signAsync(signer, { buffer: png, mimeType: 'image/png' }, output)
+  await builder.signAsync(callbackSigner, { buffer: png, mimeType: 'image/png' }, output)
   if (!output.buffer) throw new Error('Signing returned no image')
   return output.buffer
 }
 
-// 'valid': signed by us and unchanged. 'modified': the file changed after a signature. 'other': signed by someone else
+// 'valid': signed by us and unchanged. 'modified': the file changed after a signature. 'other': unchanged, but signed by
+// someone else, or by an expired certificate without a trusted time
 export async function readSignature(image: Buffer, mimeType: string) {
   let store: any
   try {
@@ -103,6 +113,16 @@ export async function readSignature(image: Buffer, mimeType: string) {
 
   const signature = store.manifests?.[store.active_manifest]?.signature_info
   const details = { signedBy: signature?.issuer as string | undefined, signedAt: signature?.time as string | undefined }
-  if (store.validation_state === 'Invalid') return { status: 'modified' as const, ...details }
-  return { status: store.validation_state === 'Trusted' ? ('valid' as const) : ('other' as const), ...details }
+  // The same authority may certify other companies: its word on the name of the signer counts too
+  const ours = signature?.issuer === signer.organization && signature?.common_name === signer.name
+  if (store.validation_state === 'Trusted') return { status: ours ? ('valid' as const) : ('other' as const), ...details }
+
+  const failures: { code: string }[] = store.validation_results?.activeManifest?.failure ?? []
+  const onlyCertificate = failures.length > 0 && failures.every(failure => CERTIFICATE_FAILURES.includes(failure.code))
+  return { status: onlyCertificate ? ('other' as const) : ('modified' as const), ...details }
+}
+
+function subjectOf(certificate: X509Certificate) {
+  const field = (name: string) => certificate.subject.match(new RegExp(`^${name}=(.*)$`, 'm'))?.[1] ?? ''
+  return { organization: field('O'), name: field('CN') }
 }

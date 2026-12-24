@@ -9,9 +9,9 @@ export const verifyImage = defineFunction({
     image: { type: 'string', description: 'PNG, JPEG or WebP image, in base64.', required: true },
   },
   config: { timeout: 20000, maxRetries: 0 },
-  handler: async params => {
+  handler: async (params, context) => {
     const { buffer, mimeType } = await readImage(params.image)
-    const [signature, watermark] = await Promise.all([readSignature(buffer, mimeType), hasWatermark(buffer)])
+    const [signature, watermark] = await Promise.all([readSignature(buffer, mimeType), hasWatermark(buffer, context?.signal)])
 
     return { marked: watermark || signature.status === 'valid', watermark, signature }
   },

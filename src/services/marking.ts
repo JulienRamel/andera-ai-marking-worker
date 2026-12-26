@@ -8,7 +8,10 @@ import { isWatermarkLoaded, loadWatermark, unloadWatermark } from '../helpers/wa
 export default defineService({
   config: { restartOnFailure: true },
   start: async () => {
-    if (!config.marking.generatorName) throw new Error('GENERATOR_NAME is required')
+    const { generatorName, watermarkStrength, maxPixels } = config.marking
+    if (!generatorName) throw new Error('GENERATOR_NAME is required')
+    if (!(watermarkStrength > 0 && watermarkStrength <= 1)) throw new Error('WATERMARK_STRENGTH must be above 0, and 1 at most')
+    if (!(maxPixels > 0)) throw new Error('MAX_PIXELS must be a positive number')
     await Promise.all([loadWatermark(), loadSigner()])
     log('[MARKING]', 'Watermark model and signing certificate loaded')
   },

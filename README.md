@@ -71,7 +71,7 @@ Edit `.env` to set your keys and configuration.
 | TIMESTAMP_URL           | Time authority (RFC 3161) for the signature. Empty: signed without a trusted time, and faster.      | (none)           |
 | SIGN_CERTIFICATE_PATH   | Certificate chain, in PEM: the signing certificate first, the authority last.                       | `certs/sign.pem` |
 | SIGN_PRIVATE_KEY_PATH   | EC P-256 private key of the certificate, in PEM.                                                    | `certs/sign.key` |
-| WATERMARK_STRENGTH      | From 0 to 1. Lower is less visible on plain backgrounds, and less resistant.                        | `0.95`           |
+| WATERMARK_STRENGTH      | Above 0, up to 1. Lower is less visible on plain backgrounds, and less resistant.                   | `0.95`           |
 | MAX_PIXELS              | Largest image accepted, in pixels.                                                                  | `32000000`       |
 | MODELS_PATH             | Folder of the TrustMark models.                                                                     | `models`         |
 | CPUS, MEM_LIMIT         | Docker only: limits of the container.                                                               | `4`, `3g`        |
@@ -144,7 +144,7 @@ The image is named `julienramel/andera-ai-marking-worker` by default.
 
 - `POST /task`: Receives tasks for execution
 - `GET /health`: Public status info; more details with authentication
-- `GET /logs`: Last 1000 log lines (authentication required)
+- `GET /logs`: Recent log lines, bounded by `MAX_LOGS` (authentication required)
 - `POST /on` and `/off`: Enable/disable task acceptance
 
 All endpoints return gzipped data. Logs are managed natively.

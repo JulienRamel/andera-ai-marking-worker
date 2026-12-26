@@ -2,6 +2,8 @@ services:
   julienramel-andera-ai-marking-worker:
     image: julienramel/andera-ai-marking-worker
     restart: unless-stopped
+    # Forwards stop signals and cleans up child processes
+    init: true
     # Marking is heavy for a moment: never at the expense of the other services
     cpus: ${CPUS:-4}
     mem_limit: ${MEM_LIMIT:-3g}

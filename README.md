@@ -157,15 +157,13 @@ See [API Reference](https://andera.top/docs/base-worker/usage/) for details.
 Send a POST request to the `/task` endpoint with the image in base64:
 
 ```bash
-curl -X POST http://localhost:3000/task \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer $AUTH_KEY" \
-  -d "{
-    \"function\": \"markImage\",
-    \"input\": { \"image\": \"$(base64 < photo.png | tr -d '\n')\" },
-    \"contract\": 1,
-    \"mode\": \"sync\"
-  }"
+base64 < photo.png | tr -d '\n' \
+  | jq -Rs '{ function: "markImage", contract: 1, mode: "sync", input: { image: . } }' \
+  | curl -s -X POST http://localhost:3000/task \
+    -H "Authorization: Bearer $AUTH_KEY" \
+    -H "Content-Type: application/json" \
+    -d @- \
+  | jq -r .result.image | base64 -d > marked.png
 ```
 
 ### Input (both functions)
